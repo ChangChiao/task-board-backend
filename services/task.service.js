@@ -1,7 +1,6 @@
 const { Task, User } = require("../models");
-const config = require("../config/config");
 const ApiError = require("../utils/ApiError");
-const { ImgurClient } = require("imgur");
+const uploadImgur = require("./imgur.service");
 const httpStatus = require("http-status");
 
 const getTask = async (req) => {
@@ -88,23 +87,7 @@ const getUserTask = async (req) => {
 
 const createTask = async (req) => {
   const userBody = req.body;
-  userBody.cover = req.file;
-  console.log("userBody===", userBody);
-  const client = new ImgurClient({
-    clientId: config.imgur.client_id,
-    clientSecret: config.imgur.client_secret,
-    refreshToken: config.imgur.refresh_token,
-  });
-  const response = await client.upload({
-    image: userBody.cover.buffer.toString("base64"),
-    type: "base64",
-    album: config.imgur.album_id,
-  });
-  if (response.status === 200) {
-    userBody.cover = response.data.link;
-  } else {
-    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, "服務異常，請再試一次");
-  }
+  userBody.cover = await uploadImgur(req.file.buffer);
 
   const user = req.user._id;
   userBody.author = user;

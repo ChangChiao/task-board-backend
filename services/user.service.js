@@ -5,6 +5,7 @@ const ApiError = require("../utils/ApiError");
 const emailService = require("./email.service");
 const config = require("../config/config");
 const tokenService = require("./token.service");
+const uploadImgur = require("./imgur.service");
 /**
  * Create a user
  * @param {Object} userBody
@@ -141,12 +142,12 @@ const updateUserById = async (req) => {
   // if (updateBody.email && (await User.isEmailTaken(updateBody.email, userId))) {
   //   throw new ApiError(httpStatus.BAD_REQUEST, "Email already taken");
   // }
-  if (name) {
-    await User.findByIdAndUpdate({ _id: userId }, { name });
-  }
-  if (contact) {
-    await User.findByIdAndUpdate({ _id: userId }, { contact });
-  }
+  const update = {};
+  if (name) update.name = name;
+  if (contact) update.contact = contact;
+  // 先上傳，失敗就整筆不更新
+  if (req.file) update.avatar = await uploadImgur(req.file.buffer);
+  await User.findByIdAndUpdate({ _id: userId }, update);
   const user = User.findById(userId);
   return user;
 };
