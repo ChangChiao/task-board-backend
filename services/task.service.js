@@ -133,11 +133,22 @@ const applyTask = async (req) => {
 const cancelApplyTask = async (req) => {
   const taskId = req.params?.taskId;
   const user = req.user._id;
+  // 只有還在招募中（還沒選人）且自己有申請的任務能取消；被選上之後不能自己退出
+  const updated = await Task.findOneAndUpdate(
+    { _id: taskId, status: 0, applicant: user },
+    { $pull: { applicant: user } }
+  );
+  if (!updated) {
+    // 任務已結束（選人或過期）就不能取消；其他情況（任務被刪、兩邊紀錄不同步）照樣清掉自己的申請紀錄
+    const task = await Task.findById(taskId).select("status");
+    if (task && task.status !== 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, "任務已結束，無法取消申請");
+    }
+  }
   await User.findByIdAndUpdate(
     { _id: user },
     { $pull: { applyTaskList: taskId } }
   );
-  await Task.findByIdAndUpdate({ _id: taskId }, { $pull: { applicant: user } });
 };
 
 const pickStaff = async (req) => {
