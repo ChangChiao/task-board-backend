@@ -5,14 +5,13 @@ const httpStatus = require("http-status");
 
 const getTask = async (req) => {
   const { sortOrder, sortBy, city, keyword } = req.query;
-  console.log("keyword", city, keyword);
-  // const task = Task.find()
   const pipeline = [
     {
       $sort: {
         status: 1,
         isVip: -1,
         expire: -1,
+        _id: -1,
       },
     },
     {
@@ -58,6 +57,7 @@ const getTask = async (req) => {
       $sort: {
         expire: sortOrder === "desc" ? -1 : 1,
         reward: -1,
+        _id: -1,
       },
     });
   }
@@ -66,12 +66,17 @@ const getTask = async (req) => {
     pipeline.push({
       $sort: {
         reward: sortOrder === "desc" ? -1 : 1,
+        _id: -1,
       },
     });
   }
-  const task = await Task.aggregate(pipeline);
-  console.log("task===", task);
-  return task;
+  // 分頁：有帶 limit 才分頁（每頁最多 50 筆），沒帶就回傳全部
+  const limit = Math.min(parseInt(req.query.limit, 10) || 0, 50);
+  if (limit > 0) {
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
+  }
+  return Task.aggregate(pipeline);
 };
 
 const getUserTask = async (req) => {
