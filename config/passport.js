@@ -38,7 +38,10 @@ const jwtOptions = {
   // jwtFromRequest: ExtractJwt.fromAuthHeaderWithScheme('JWT')
 };
 const jwtVerify = async (payload, done) => {
-  console.log("payload", payload)
+  // 只接受 access token（refresh、重設密碼等其他用途的 token 不行）
+  if (payload.type !== tokenTypes.ACCESS) {
+    return done(null, false);
+  }
   try {
     const user = await User.findById(payload.id);
     // console.log('user', user);

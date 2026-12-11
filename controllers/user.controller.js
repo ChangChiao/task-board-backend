@@ -6,8 +6,9 @@ const { userService } = require("../services");
 
 const createUser = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);
+  const { password, activeStatus, ...safeUser } = user.toObject();
   res.status(httpStatus.CREATED).send({
-    data: user,
+    data: safeUser,
     status: "success",
     message: "新增成功",
   });

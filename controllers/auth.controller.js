@@ -11,23 +11,22 @@ const {
 } = require("../services");
 
 const register = catchAsync(async (req, res) => {
-  const user = await userService.createUser(req.body);
-  const tokens = await tokenService.generateAuthTokens(user);
+  await userService.createUser(req.body);
+  // 驗證信箱前不發 token
   res.status(httpStatus.CREATED).send({
-    data: { user, tokens },
-    message: "註冊成功",
+    message: "已寄出驗證信，請至信箱點選連結完成註冊",
     status: "success"
   });
 });
 
 const login = catchAsync(async (req, res) => {
   const { email, password } = req.body;
-  await userService.checkUserStatus(email);
   const user = await authService.loginUserWithEmailAndPassword(email, password);
   const tokens = await tokenService.generateAuthTokens(user);
+  const { password: _, activeStatus, ...safeUser } = user.toObject();
   res.status(httpStatus.OK).send({
-    data: { user, tokens },
-    message: "註冊成功",
+    data: { user: safeUser, tokens },
+    message: "登入成功",
     status: "success"
   });
 });

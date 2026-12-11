@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const ChatRoom = require("../models/chatRoom.model");
 const User = require("../models/user.model");
 const config = require("../config/config");
+const { tokenTypes } = require("../config/tokens");
 module.exports = function (server) {
   const io = new Server(server, {
     path: "/socket.io/",
@@ -17,6 +18,7 @@ module.exports = function (server) {
         error ? reject(error) : resolve(payload);
       });
     });
+    if (decodedToken.type !== tokenTypes.ACCESS) return undefined;
     const currentUser = await User.findById(decodedToken.id);
     return currentUser?._id;
   };
@@ -71,7 +73,10 @@ module.exports = function (server) {
       }
       console.log("next----");
       jwt.verify(token, config.jwt.secret, (err, decoded) => {
-        if (err) return next(new Error("請重新登入"));
+        // 只接受 access token，同 passport jwtVerify
+        if (err || decoded.type !== tokenTypes.ACCESS) {
+          return next(new Error("請重新登入"));
+        }
         socket.decoded = decoded;
         next();
       });

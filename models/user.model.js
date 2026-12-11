@@ -25,7 +25,6 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       select: false,
-      trim: true,
       minlength: 8,
       validate(value) {
         if (!value.match(/\d/) || !value.match(/[a-zA-Z]/)) {

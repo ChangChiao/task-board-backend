@@ -11,9 +11,13 @@ const { tokenTypes } = require('../config/tokens');
  * @returns {Promise<User>}
  */
 const loginUserWithEmailAndPassword = async (email, password) => {
-  const user = await userService.getUserByEmail(email);
+  const user = await userService.getUserByEmail(email, '+password +activeStatus');
   if (!user || !(await user.isPasswordMatch(password))) {
-    throw new ApiError(httpStatus.UNAUTHORIZED, '');
+    throw new ApiError(httpStatus.UNAUTHORIZED, '帳號或密碼錯誤');
+  }
+  // 密碼對了才告知未驗證，避免洩漏信箱是否註冊過
+  if (user.activeStatus !== 'normal' && user.activeStatus !== 'both') {
+    throw new ApiError(httpStatus.FORBIDDEN, '請先至信箱點選驗證連結');
   }
   return user;
 };

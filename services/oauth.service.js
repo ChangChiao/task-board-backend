@@ -25,6 +25,10 @@ const thirdPartyRedirect = (user, res) => {
 const thirdPartySignIn = async (thirdPartyName, data, res) => {
   const { id, email, name, picture } = data;
   const thirdPartyKey = `${thirdPartyName}Id`;
+  // 沒有 email 時 findOne({ email: undefined }) 會變成 findOne({})，抓到任意使用者
+  if (!email) {
+    return res.redirect(`${config.frontEnd}?error=email_required`);
+  }
 
   let userExisted = await User.findOne({ email }).select(
     `+${thirdPartyKey} +activeStatus`
@@ -44,9 +48,12 @@ const thirdPartySignIn = async (thirdPartyName, data, res) => {
     user = await User.create(newUserData);
   } else {
     const userStatus = {};
-    if (!userExisted[thirdPartyKey]) {
-      userStatus.activeStatus =
-        userStatus.activeStatus === "none" ? "third" : "both";
+    if (userExisted.activeStatus === "none") {
+      // 第三方登入證明了信箱擁有權；原本未驗證的密碼可能是別人設的，換成隨機的
+      userStatus.activeStatus = "third";
+      userStatus.password = await bcrypt.hash(uuid.v4(), 12);
+    } else if (userExisted.activeStatus === "normal") {
+      userStatus.activeStatus = "both";
     }
     userStatus[thirdPartyKey] = id;
     await User.updateOne({ email }, userStatus);

@@ -5,22 +5,23 @@ const ApiError = require("../utils/ApiError");
 const emailService = require("./email.service");
 const config = require("../config/config");
 const tokenService = require("./token.service");
-const bcrypt = require("bcrypt");
 /**
  * Create a user
  * @param {Object} userBody
  * @returns {Promise<User>}
  */
 const createUser = async (userBody) => {
-  const userData = await User.findOne({ email: userBody.email });
-  if (
-    userData?.activeStatus === "normal" ||
-    userData?.activeStatus === "both"
-  ) {
+  const userData = await User.findOne({ email: userBody.email }).select(
+    "+activeStatus +password"
+  );
+  // 已存在的帳號不覆寫密碼（否則別人重新註冊、本人點了驗證信，就會被接管）。
+  // 唯一例外：未驗證帳號用同一組密碼重新註冊 = 重寄驗證信。忘記密碼走重設密碼流程。
+  const isResend =
+    userData?.activeStatus === "none" &&
+    (await userData.isPasswordMatch(userBody.password));
+  if (userData && !isResend) {
     throw new ApiError(httpStatus.BAD_REQUEST, "信箱已經註冊");
   }
-  console.log("emailService", emailService);
-  console.log("tokenService--", tokenService);
   const activeCode = tokenService.generateVerifyCode(userBody.email);
   const mailObj = {
     subject: "[TaskBoard]帳號啟用確認信",
@@ -28,14 +29,11 @@ const createUser = async (userBody) => {
     text: `親愛用戶您好！點選連結即可啟用您的 TaskBoard 帳號，[${config.callback}/v1/auth/verify-email?code=${activeCode}] 為保障您的帳號安全，請在24小時內點選該連結`,
   };
 
-  const password = await bcrypt.hash(userBody.password, 12);
-  let user = {};
+  let user = userData;
   if (!userData) {
     userBody.name = `使用者${uuid.v1()}`;
-    userBody.password = password;
+    // 密碼由 model 的 pre('save') hook 雜湊，這裡不要再雜湊一次
     user = await User.create(userBody);
-  } else {
-    user = await User.findByIdAndUpdate(userData._id, { password });
   }
 
   await emailService.sendEmail(mailObj);
@@ -117,7 +115,7 @@ const getFavorite = async (req) => {
 const checkUserStatus = async (email) => {
   const result = await User.findOne({ email }).select("isEmailVerified");
   if (!result) {
-    throw new Error(`您尚未驗證信箱`);
+    throw new ApiError(httpStatus.UNAUTHORIZED, "帳號或密碼錯誤");
   }
   return result;
 };
