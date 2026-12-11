@@ -28,16 +28,15 @@ const refreshTokens = {
 
 const forgotPassword = {
   body: Joi.object().keys({
-    email: Joi.string().email().required(),
+    email: Joi.string().trim().lowercase().email().required(),
   }),
 };
 
 const resetPassword = {
-  query: Joi.object().keys({
-    token: Joi.string().required(),
-  }),
   body: Joi.object().keys({
+    token: Joi.string().required(),
     password: Joi.string().required().custom(password),
+    confirmPassword: Joi.string().required().valid(Joi.ref("password")),
   }),
 };
 

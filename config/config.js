@@ -19,6 +19,7 @@ const envVarsSchema = Joi.object()
     JWT_EXPIRES_DAY: Joi.string().description("JWT expire days"),
     JWT_ACCESS_EXPIRATION_MINUTES: Joi.number().default(1440),
     JWT_REFRESH_EXPIRATION_DAYS: Joi.number().default(30),
+    JWT_RESET_PASSWORD_EXPIRATION_MINUTES: Joi.number().default(30),
     SMTP_USERNAME: Joi.string().description("username for email server"),
     EMAIL_FROM: Joi.string().description(
       "the from field in the emails sent by the app"
@@ -62,6 +63,7 @@ module.exports = {
     expires: envVars.JWT_EXPIRES_DAY,
     accessExpirationMinutes: envVars.JWT_ACCESS_EXPIRATION_MINUTES,
     refreshExpirationDays: envVars.JWT_REFRESH_EXPIRATION_DAYS,
+    resetPasswordExpirationMinutes: envVars.JWT_RESET_PASSWORD_EXPIRATION_MINUTES,
   },
   imgur: {
     client_id: envVars.IMGUR_CLIENTID,

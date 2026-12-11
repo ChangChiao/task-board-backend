@@ -68,16 +68,17 @@ const saveToken = async (token, userId, expires, type, blacklisted = false) => {
  * @param {string} token
  * @returns {Promise<Token>}
  */
-const verifyToken = async (token) => {
-  return new Promise((resolve, reject) => {
-    jwt.verify(token, config.jwt.secret, (error, payload) => {
-      if (error) {
-        reject("Token not found");
-      } else {
-        resolve(payload);
-      }
-    });
-  });
+const verifyToken = async (token, type) => {
+  // 簽章／過期、類型都要對，且必須是有存下來、沒被作廢的 token（用過即刪 = 只能用一次）
+  const payload = jwt.verify(token, config.jwt.secret);
+  if (payload.type !== type) {
+    throw new Error("Token not found");
+  }
+  const tokenDoc = await Token.findOne({ token, type, user: payload.id, blacklisted: false });
+  if (!tokenDoc) {
+    throw new Error("Token not found");
+  }
+  return tokenDoc;
 };
 
 /**

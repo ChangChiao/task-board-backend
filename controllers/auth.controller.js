@@ -1,6 +1,7 @@
 const httpStatus = require("http-status");
 const bcrypt = require("bcrypt");
-const { User } = require("../models");
+const { User, Token } = require("../models");
+const logger = require("../config/logger");
 const catchAsync = require("../utils/catchAsync");
 const ApiError = require("../utils/ApiError");
 const {
@@ -68,16 +69,40 @@ const refreshTokens = catchAsync(async (req, res) => {
 });
 
 const forgotPassword = catchAsync(async (req, res) => {
-  const resetPasswordToken = await tokenService.generateResetPasswordToken(
-    req.body.email
+  // 同一個帳號一分鐘內只寄一封：用條件更新搶冷卻時間，同時送來的請求只有一個會寄
+  const cooldown = new Date(Date.now() - 60 * 1000);
+  const user = await User.findOneAndUpdate(
+    {
+      email: req.body.email,
+      $or: [{ resetMailSentAt: { $exists: false } }, { resetMailSentAt: { $lt: cooldown } }],
+    },
+    { resetMailSentAt: new Date() }
   );
-  await emailService.sendResetPasswordEmail(req.body.email, resetPasswordToken);
-  res.status(httpStatus.NO_CONTENT).send();
+  // 不論信箱有沒有註冊、是不是在冷卻中，都回一樣的訊息；
+  // 先回應再寄信，回應時間也不會透露信箱有沒有註冊
+  res.send({ message: "如果這個信箱有註冊，會收到重設密碼信", status: "success" });
+  if (user) sendResetMail(user);
 });
 
+const sendResetMail = async (user) => {
+  let token;
+  try {
+    token = await tokenService.generateResetPasswordToken(user.email);
+    await emailService.sendResetPasswordEmail(user.email, token);
+  } catch (error) {
+    // 沒寄出去：作廢 token、還原冷卻，讓使用者可以馬上再試
+    logger.error(`reset password mail failed: ${error.message}`);
+    await Promise.all([
+      token && Token.deleteOne({ token }),
+      User.updateOne({ _id: user._id }, { $unset: { resetMailSentAt: 1 } }),
+    ]).catch((cleanupError) => logger.error(`reset mail cleanup failed: ${cleanupError.message}`));
+  }
+};
+
 const resetPassword = catchAsync(async (req, res) => {
-  await authService.resetPassword(req.query.token, req.body.password);
-  res.status(httpStatus.NO_CONTENT).send();
+  const user = await authService.resetPassword(req.body.token, req.body.password);
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ data: { tokens }, message: "密碼已重設", status: "success" });
 });
 
 const sendVerificationEmail = catchAsync(async (req, res) => {

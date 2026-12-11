@@ -42,13 +42,14 @@ const sendEmail = async ({to, subject, text}) => {
  * @returns {Promise}
  */
 const sendResetPasswordEmail = async (to, token) => {
-  const subject = 'Reset password';
-  // replace this url with the link to the reset password page of your front-end app
-  const resetPasswordUrl = `http://link-to-app/reset-password?token=${token}`;
-  const text = `Dear user,
-To reset your password, click on this link: ${resetPasswordUrl}
-If you did not request any password resets, then ignore this email.`;
-  await sendEmail(to, subject, text);
+  const url = new URL("setPassword", config.frontEnd);
+  url.searchParams.set("token", token);
+  const minutes = config.jwt.resetPasswordExpirationMinutes;
+  const text = `您好：
+請在 ${minutes} 分鐘內點選以下連結重設密碼：
+${url}
+如果您沒有申請重設密碼，請忽略這封信。`;
+  await sendEmail({ to, subject: "Task Board 重設密碼", text });
 };
 
 /**

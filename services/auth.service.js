@@ -1,7 +1,9 @@
 const httpStatus = require('http-status');
 const tokenService = require('./token.service');
 const userService = require('./user.service');
+const bcrypt = require('bcrypt');
 const Token = require('../models/token.model');
+const User = require('../models/user.model');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
 /**
@@ -46,7 +48,7 @@ const logout = async (refreshToken) => {
 const refreshAuth = async (refreshToken) => {
   try {
     const refreshTokenDoc = await tokenService.verifyToken(refreshToken, tokenTypes.REFRESH);
-    const user = await userService.getUserByEmail(refreshTokenDoc.email);
+    const user = await userService.getUserById(refreshTokenDoc.user);
     if (!user) {
       throw new Error();
     }
@@ -64,17 +66,23 @@ const refreshAuth = async (refreshToken) => {
  * @returns {Promise}
  */
 const resetPassword = async (resetPasswordToken, newPassword) => {
-  try {
-    const resetPasswordTokenDoc = await tokenService.verifyToken(resetPasswordToken, tokenTypes.RESET_PASSWORD);
-    const user = await userService.getUserById(resetPasswordTokenDoc.user);
-    if (!user) {
-      throw new Error();
-    }
-    await userService.updateUserById(user.id, { password: newPassword });
-    await Token.deleteMany({ user: user.id, type: tokenTypes.RESET_PASSWORD });
-  } catch (error) {
-    throw new ApiError(httpStatus.UNAUTHORIZED, 'Password reset failed');
+  const tokenDoc = await tokenService
+    .verifyToken(resetPasswordToken, tokenTypes.RESET_PASSWORD)
+    .catch(() => null);
+  // 先刪掉 token 才改密碼：同一個連結同時送兩次，只有刪到的那次算數
+  const claimed = tokenDoc && (await Token.findOneAndDelete({ _id: tokenDoc._id }));
+  const user = claimed && (await User.findById(claimed.user));
+  if (!user) {
+    throw new ApiError(httpStatus.BAD_REQUEST, '重設連結無效或已過期');
   }
+  // findByIdAndUpdate 不會觸發 save hook，要自己雜湊
+  await User.findByIdAndUpdate(user._id, { password: await bcrypt.hash(newPassword, 12) });
+  // 點得到重設信 = 信箱是本人的：還沒驗證的帳號一併視為已驗證。
+  // 依「當下」的狀態條件更新，不會蓋掉同時發生的第三方登入（none→third）
+  await User.updateOne({ _id: user._id, activeStatus: 'none' }, { activeStatus: 'normal' });
+  await User.updateOne({ _id: user._id, activeStatus: 'third' }, { activeStatus: 'both' });
+  await Token.deleteMany({ user: user._id, type: tokenTypes.RESET_PASSWORD });
+  return user;
 };
 
 /**
