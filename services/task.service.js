@@ -138,11 +138,24 @@ const cancelApplyTask = async (req) => {
 const pickStaff = async (req) => {
   const taskId = req.params?.taskId;
   const staff = req.body.staff;
+  // 只有刊登者能選人、只能選有申請的人、任務要還在進行中；用一次條件更新避免競態
+  const updated = await Task.findOneAndUpdate(
+    { _id: taskId, author: req.user._id, status: 0, applicant: staff },
+    { staff, status: 1 }
+  );
+  if (updated) return;
+  // 沒更新到：找出原因回對應的錯誤
   const task = await Task.findById(taskId);
+  if (!task) {
+    throw new ApiError(httpStatus.NOT_FOUND, "找不到任務");
+  }
+  if (!task.author.equals(req.user._id)) {
+    throw new ApiError(httpStatus.FORBIDDEN, "只有刊登者可以選擇人選");
+  }
   if (task.status !== 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, "該任務已結束");
   }
-  await Task.findByIdAndUpdate({ _id: taskId }, { staff, status: 1 });
+  throw new ApiError(httpStatus.BAD_REQUEST, "只能選擇有申請的人");
 };
 
 const deleteTask = async (req) => {
@@ -259,6 +272,13 @@ const getUserApplyTaskList = async (req) => {
       },
     },
     {
+      // 和 createTaskList 一致：staff 是物件，不是陣列
+      $unwind: {
+        path: "$taskList.staff",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+    {
       $project: {
         "taskList.staff.contact": 0,
         "taskList.staff.email": 0,
@@ -286,6 +306,18 @@ const getUserApplyTaskList = async (req) => {
         "taskList.author.activeStatus": 0,
         "taskList.author.googleId": 0,
         "taskList.author.createTaskList": 0,
+      },
+    },
+    {
+      // 只有被選上的人（staff）看得到刊登者的聯絡方式
+      $set: {
+        "taskList.author.contact": {
+          $cond: [
+            { $eq: ["$taskList.staff._id", userId] },
+            "$taskList.author.contact",
+            "$$REMOVE",
+          ],
+        },
       },
     },
     // {

@@ -33,8 +33,11 @@ const getUserById = catchAsync(async (req, res) => {
   if (!user) {
     throw new ApiError(httpStatus.NOT_FOUND, "User not found");
   }
+  // 看別人的資料只給公開欄位（聯絡方式只給被選上的人，見 applyTaskList）
+  const isSelf = user._id.equals(req.user._id);
+  const { _id, name, avatar, isVip } = user;
   res.send({
-    data: user,
+    data: isSelf ? user : { _id, name, avatar, isVip },
     message: "成功",
     status: "success",
   });
