@@ -40,6 +40,10 @@ const userSchema = new mongoose.Schema(
       default: "none",
       select: false,
     },
+    verifyMailSentAt: {
+      type: Date,
+      select: false,
+    },
     isEmailVerified: {
       type: Boolean,
       default: false,

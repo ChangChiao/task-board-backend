@@ -4,16 +4,6 @@ const ApiError = require("../utils/ApiError");
 const catchAsync = require("../utils/catchAsync");
 const { userService } = require("../services");
 
-const createUser = catchAsync(async (req, res) => {
-  const user = await userService.createUser(req.body);
-  const { password, activeStatus, ...safeUser } = user.toObject();
-  res.status(httpStatus.CREATED).send({
-    data: safeUser,
-    status: "success",
-    message: "新增成功",
-  });
-});
-
 const getUser = catchAsync(async (req, res) => {
   // console.log('user', req.user)
   const userId = req.user?._id;
@@ -70,7 +60,6 @@ const deleteUser = catchAsync(async (req, res) => {
 });
 
 module.exports = {
-  createUser,
   getUser,
   getUserById,
   updateUser,

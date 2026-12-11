@@ -12,32 +12,60 @@ const uploadImgur = require("./imgur.service");
  * @returns {Promise<User>}
  */
 const createUser = async (userBody) => {
-  const userData = await User.findOne({ email: userBody.email }).select(
-    "+activeStatus +password"
-  );
-  // 已存在的帳號不覆寫密碼（否則別人重新註冊、本人點了驗證信，就會被接管）。
-  // 唯一例外：未驗證帳號用同一組密碼重新註冊 = 重寄驗證信。忘記密碼走重設密碼流程。
-  const isResend =
-    userData?.activeStatus === "none" &&
-    (await userData.isPasswordMatch(userBody.password));
-  if (userData && !isResend) {
+  const { email } = userBody;
+  const userData = await User.findOne({ email }).select("+activeStatus");
+  if (
+    userData?.activeStatus === "normal" ||
+    userData?.activeStatus === "both"
+  ) {
     throw new ApiError(httpStatus.BAD_REQUEST, "信箱已經註冊");
   }
-  const activeCode = tokenService.generateVerifyCode(userBody.email);
+  // 註冊只填 email；密碼在驗證信連結的頁面設定，所以只有信箱主人能設密碼。
+  // 未驗證（none）或第三方登入（third）的帳號再註冊一次 = 重寄驗證信。
+  const activeCode = tokenService.generateVerifyCode(email);
+  // new URL 會處理 frontEnd 結尾有沒有斜線
+  const link = new URL("setPassword", config.frontEnd);
+  link.searchParams.set("code", activeCode);
   const mailObj = {
     subject: "[TaskBoard]帳號啟用確認信",
-    to: userBody.email,
-    text: `親愛用戶您好！點選連結即可啟用您的 TaskBoard 帳號，[${config.callback}/v1/auth/verify-email?code=${activeCode}] 為保障您的帳號安全，請在24小時內點選該連結`,
+    to: email,
+    text: `親愛用戶您好！點選連結設定密碼，即可完成 TaskBoard 帳號註冊：[${link}] 為保障您的帳號安全，請在24小時內點選該連結`,
   };
 
   let user = userData;
-  if (!userData) {
-    userBody.name = `使用者${uuid.v1()}`;
-    // 密碼由 model 的 pre('save') hook 雜湊，這裡不要再雜湊一次
-    user = await User.create(userBody);
+  if (!user) {
+    // schema 要求有密碼：先放沒人知道的隨機密碼，狀態是 none 也不能登入
+    user = await User.create({
+      email,
+      name: `使用者${uuid.v1()}`,
+      password: `${uuid.v4()}Aa1`,
+      verifyMailSentAt: new Date(),
+    });
+  } else {
+    // 同一個信箱一分鐘內只寄一封，避免被拿來灌爆別人信箱
+    const cooldown = new Date(Date.now() - 60 * 1000);
+    const claimed = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        $or: [
+          { verifyMailSentAt: { $exists: false } },
+          { verifyMailSentAt: { $lt: cooldown } },
+        ],
+      },
+      { verifyMailSentAt: new Date() }
+    );
+    if (!claimed) {
+      throw new ApiError(httpStatus.TOO_MANY_REQUESTS, "驗證信已寄出，請一分鐘後再試");
+    }
   }
 
-  await emailService.sendEmail(mailObj);
+  try {
+    await emailService.sendEmail(mailObj);
+  } catch (error) {
+    // 沒寄出去就不算冷卻，讓使用者可以馬上重試
+    await User.updateOne({ _id: user._id }, { $unset: { verifyMailSentAt: 1 } });
+    throw error;
+  }
 
   return user;
 };

@@ -19,8 +19,9 @@ const generateToken = (user, res) => {
 };
 
 const generateVerifyCode = (email) => {
+  // 信裡寫 24 小時內有效
   const token = jwt.sign({ email, type: tokenTypes.VERIFY_EMAIL }, config.jwt.secret, {
-    expiresIn: config.jwt.expires,
+    expiresIn: "24h",
   });
   return token;
 }

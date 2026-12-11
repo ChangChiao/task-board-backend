@@ -1,7 +1,8 @@
 const httpStatus = require("http-status");
-const path = require("path");
+const bcrypt = require("bcrypt");
 const { User } = require("../models");
 const catchAsync = require("../utils/catchAsync");
+const ApiError = require("../utils/ApiError");
 const {
   oauthService,
   authService,
@@ -88,29 +89,26 @@ const sendVerificationEmail = catchAsync(async (req, res) => {
 });
 
 const verifyEmail = catchAsync(async (req, res) => {
-  const user = await authService.verifyEmail(req.query.code)
-  // console.log('user', user);
+  const { code, password } = req.body;
+  // 過期、被竄改或找不到使用者都視為連結無效（前端據此顯示重新註冊）
+  const user = await authService.verifyEmail(code).catch(() => null);
   if (!user) {
-    return res.sendFile(
-      path.join(__dirname, "../public/emailCheckFailed.html")
-    );
+    throw new ApiError(httpStatus.BAD_REQUEST, "驗證連結無效");
   }
-  let activeStatus;
-  if (user.activeStatus === "none") {
-    activeStatus = "normal";
-  } else if (user.activeStatus === "third") {
-    activeStatus = "both";
-  } else {
-    return res.sendFile(
-      path.join(__dirname, "../public/emailCheckFailed.html")
-    );
+  const nextStatus = { none: "normal", third: "both" }[user.activeStatus];
+  if (!nextStatus) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "帳號已完成註冊，請直接登入");
   }
-  await User.findByIdAndUpdate(user._id, {
-    activeStatus,
-  });
-
-  res.sendFile(path.join(__dirname, '../public/emailCheckSuccess.html'));
-  // res.status(httpStatus.NO_CONTENT).send();
+  // 條件更新：同一個連結只能用一次。findOneAndUpdate 不會觸發 save hook，要自己雜湊
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, activeStatus: user.activeStatus },
+    { activeStatus: nextStatus, password: await bcrypt.hash(password, 12) }
+  );
+  if (!updated) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "帳號已完成註冊，請直接登入");
+  }
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ data: { tokens }, message: "註冊完成", status: "success" });
 });
 
 module.exports = {
