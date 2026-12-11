@@ -3,7 +3,6 @@ const passport = require("passport");
 const validate = require("../middlewares/validate");
 const authValidation = require("../validations/auth.validation");
 const authController = require("../controllers/auth.controller");
-const auth = require("../middlewares/auth");
 const catchAsync = require("../utils/catchAsync");
 const config = require("../config/config");
 const router = express.Router();
@@ -53,11 +52,6 @@ router.post(
   "/reset-password",
   validate(authValidation.resetPassword),
   authController.resetPassword
-);
-router.post(
-  "/send-verification-email",
-  auth(),
-  authController.sendVerificationEmail
 );
 // 舊版驗證信是 GET 連結，導到前端設定密碼頁
 router.get("/verify-email", (req, res) => {

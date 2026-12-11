@@ -19,7 +19,7 @@ const loginUserWithEmailAndPassword = async (email, password) => {
   }
   // 密碼對了才告知未驗證，避免洩漏信箱是否註冊過
   if (user.activeStatus !== 'normal' && user.activeStatus !== 'both') {
-    throw new ApiError(httpStatus.FORBIDDEN, '請先至信箱點選驗證連結');
+    throw new ApiError(httpStatus.FORBIDDEN, '請先至信箱點選驗證連結；沒收到信可以到「註冊」重新寄送');
   }
   return user;
 };

@@ -105,14 +105,6 @@ const resetPassword = catchAsync(async (req, res) => {
   res.send({ data: { tokens }, message: "密碼已重設", status: "success" });
 });
 
-const sendVerificationEmail = catchAsync(async (req, res) => {
-  const verifyEmailToken = await tokenService.generateVerifyEmailToken(
-    req.user
-  );
-  await emailService.sendVerificationEmail(req.user.email, verifyEmailToken);
-  res.status(httpStatus.NO_CONTENT).send();
-});
-
 const verifyEmail = catchAsync(async (req, res) => {
   const { code, password } = req.body;
   // 過期、被竄改或找不到使用者都視為連結無效（前端據此顯示重新註冊）
@@ -145,6 +137,5 @@ module.exports = {
   resetPassword,
   signInByGoogle,
   signInByFacebook,
-  sendVerificationEmail,
   verifyEmail,
 };
