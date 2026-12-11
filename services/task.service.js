@@ -104,9 +104,23 @@ const createTask = async (req) => {
   return task;
 };
 
-const updateTask = async (userBody) => {
-  const taskId = req.params?.taskId;
-  const task = await Task.findByIdAndUpdate({ _id: taskId }, { userBody });
+const updateTask = async (req) => {
+  const { taskId } = req.params;
+  // 只能改自己刊登、還在招募中的任務；最後用條件更新，避免和選人同時發生
+  const editable = { _id: taskId, author: req.user._id, status: 0 };
+  const notEditable = new ApiError(httpStatus.BAD_REQUEST, "只能編輯自己刊登、還在招募中的任務");
+  // 欄位已由 validation 白名單過濾；有換封面才上傳（先確認能改，別人不能拿這支上傳圖片）
+  const update = { ...req.body };
+  if (req.file) {
+    if (!(await Task.exists(editable))) throw notEditable;
+    update.cover = await uploadImgur(req.file.buffer);
+  }
+  const task = await Task.findOneAndUpdate(
+    editable,
+    update,
+    { new: true, runValidators: true }
+  );
+  if (!task) throw notEditable;
   return task;
 };
 

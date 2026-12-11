@@ -15,7 +15,7 @@ router
 
 router
   .route('/:taskId')
-  .patch(auth(), taskController.updateTask)
+  .patch(auth(), upload.single("cover"), validate(taskValidation.updateTask), taskController.updateTask)
   .delete(auth(), taskController.deleteTask);
   // .get(auth(), validate(taskValidation.getUser), taskController.getTaskByUser)
 router
