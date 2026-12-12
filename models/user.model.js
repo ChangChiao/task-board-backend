@@ -166,8 +166,10 @@ userSchema.pre(/^find/, function (next) {
   this.populate({
     path: "createTaskList",
   });
+  // 申請過的任務不帶其他申請人、被選上的人是誰（#21；前端沒用到這兩個欄位）
   this.populate({
     path: "applyTaskList",
+    select: "-applicant -staff",
   });
   next();
 });

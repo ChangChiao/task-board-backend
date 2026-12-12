@@ -75,7 +75,8 @@ const getTask = async (req) => {
       { $project: { vipRank: 0 } }
     );
   }
-  pipeline.push({ $project: { vipAuthor: 0 } });
+  // 公開列表不給申請人、被選上的人是誰（不用登入就能看）
+  pipeline.push({ $project: { vipAuthor: 0, applicant: 0, staff: 0 } });
   // 分頁：有帶 limit 才分頁（每頁最多 50 筆），沒帶就回傳全部
   const limit = Math.min(parseInt(req.query.limit, 10) || 0, 50);
   if (limit > 0) {
@@ -311,6 +312,13 @@ const getUserApplyTaskList = async (req) => {
     // },
     {
       $replaceRoot: { newRoot: { $mergeObjects: ["$taskList"] } },
+    },
+    // 申請人看不到其他申請人是誰；被選上的人只有自己是的時候才回傳（前端用來判斷有沒有被選上）（#21）
+    { $project: { applicant: 0 } },
+    {
+      $set: {
+        staff: { $cond: [{ $eq: ["$staff._id", userId] }, "$staff", "$$REMOVE"] },
+      },
     },
   ]);
 

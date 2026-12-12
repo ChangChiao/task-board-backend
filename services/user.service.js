@@ -94,8 +94,10 @@ const getUserById = async (id) => {
   // return User.findOne({_id: id}).populate({
   //     path: "collect",
   //   })
+  // 收藏的任務不帶申請人、被選上的人（同 #21 的公開列表）
   return User.findById(id).populate({
     path: "collect",
+    select: "-applicant -staff",
   });
 };
 
@@ -125,6 +127,8 @@ const getFavorite = async (req) => {
     {
       $replaceRoot: { newRoot: { $mergeObjects: ['$collect'] } },
     },
+    // 收藏的可能是別人的任務：不帶申請人、被選上的人
+    { $project: { applicant: 0, staff: 0 } },
   ]);
   return task;
 };
