@@ -1,9 +1,14 @@
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const ChatRoom = require("../models/chatRoom.model");
 const User = require("../models/user.model");
 const config = require("../config/config");
+const logger = require("../config/logger");
 const { tokenTypes } = require("../config/tokens");
+
+const NOT_MEMBER_MESSAGE = "無法進入這個聊天室";
+const CHAT_UNAVAILABLE_MESSAGE = "聊天室暫時無法連線，請稍後再試";
 module.exports = function (server) {
   const io = new Server(server, {
     path: "/socket.io/",
@@ -11,17 +16,6 @@ module.exports = function (server) {
       origin: "*",
     },
   });
-
-  const getUserId = async (token) => {
-    const decodedToken = await new Promise((resolve, reject) => {
-      jwt.verify(token, process.env.JWT_SECRET, (error, payload) => {
-        error ? reject(error) : resolve(payload);
-      });
-    });
-    if (decodedToken.type !== tokenTypes.ACCESS) return undefined;
-    const currentUser = await User.findById(decodedToken.id);
-    return currentUser?._id;
-  };
 
   const getHistory = async (room, lastTime) => {
     let msgList = [];
@@ -52,7 +46,7 @@ module.exports = function (server) {
           },
         },
       ]);
-      msgList = queryResult.messages;
+      msgList = queryResult?.messages ?? [];
     } else {
       msgList = await ChatRoom.find(
         { _id: room },
@@ -70,24 +64,51 @@ module.exports = function (server) {
       if (!token) {
         return next(new Error("請重新登入"));
       }
-      jwt.verify(token, config.jwt.secret, (err, decoded) => {
+      jwt.verify(token, config.jwt.secret, async (err, decoded) => {
         // 只接受 access token，同 passport jwtVerify
         if (err || decoded.type !== tokenTypes.ACCESS) {
           return next(new Error("請重新登入"));
         }
+        // 只能進自己是成員的聊天室；room 格式不對也直接拒絕（不然查詢會丟錯讓伺服器當掉）
+        const room = socket.handshake.query?.room;
+        try {
+          // 帳號被刪掉但 token 還沒過期的人也不能進
+          const isMember =
+            typeof room === "string" &&
+            mongoose.isValidObjectId(room) &&
+            (await User.exists({ _id: decoded.id })) &&
+            (await ChatRoom.exists({ _id: room, members: decoded.id }));
+          if (!isMember) return next(new Error(NOT_MEMBER_MESSAGE));
+        } catch (error) {
+          // 資料庫暫時有問題，不是沒有權限：用不同訊息，前端才不會把視窗關掉
+          logger.error(error);
+          return next(new Error(CHAT_UNAVAILABLE_MESSAGE));
+        }
         socket.decoded = decoded;
+        socket.room = room;
         next();
       });
     }) //建立連接
     .on("connection", async (socket) => {
-      const room = socket.handshake.query?.room;
-      const token = socket.handshake.auth?.token;
-      room && socket.join(room);
-      let userId = await getUserId(token);
-      userId = userId && userId.toString();
+      const { room } = socket;
+      const userId = socket.decoded.id;
+      // async handler 丟錯不能變成 unhandledRejection（會讓整個伺服器結束）
+      const safe =
+        (handler) =>
+        async (...args) => {
+          try {
+            await handler(...args);
+          } catch (error) {
+            logger.error(error);
+            // 用 chatError，不用 error：前端收到 error 會導回首頁
+            socket.emit("chatError", "聊天室發生錯誤，請稍後再試");
+          }
+        };
+      socket.join(room);
 
-      const msgList = await getHistory(room);
-      socket.emit("history", msgList);
+      await safe(async () => {
+        socket.emit("history", await getHistory(room));
+      })();
 
       socket.use(([event, payload], next) => {
         if (payload?.message?.length > 100) {
@@ -97,28 +118,39 @@ module.exports = function (server) {
       });
 
       // 監聽 client發來的訊息
-      socket.on("chatMessage", async (msg) => {
-        const { message } = msg;
-        const createdAt = new Date().toISOString();
-        await ChatRoom.findByIdAndUpdate(room, {
-          $push: { messages: { sender: userId, message, createdAt } },
-        });
-        //針對該房間廣播訊息
-        io.of("/chat")
-          .to(room)
-          .emit("chatMessage", { message, sender: userId, createdAt });
-      });
+      socket.on(
+        "chatMessage",
+        safe(async (msg) => {
+          const message = msg?.message;
+          if (typeof message !== "string" || !message.trim()) return;
+          const createdAt = new Date().toISOString();
+          await ChatRoom.findByIdAndUpdate(room, {
+            $push: { messages: { sender: userId, message, createdAt } },
+          });
+          //針對該房間廣播訊息
+          io.of("/chat")
+            .to(room)
+            .emit("chatMessage", { message, sender: userId, createdAt });
+        })
+      );
       //使用者輸入中
       socket.on("typing", (boolean) => {
         socket.broadcast.in(room).emit("typing", boolean);
       });
       //歷史訊息
-      socket.on("history", async (info) => {
-        const { lastTime } = info;
-        const historyMsgList = await getHistory(room, lastTime);
-        socket.emit("history", historyMsgList);
-      });
-      socket.on("leaveRoom", (room) => {
+      socket.on(
+        "history",
+        safe(async (info) => {
+          const lastTime = info?.lastTime;
+          if (lastTime && Number.isNaN(new Date(lastTime).getTime())) {
+            socket.emit("chatError", "聊天室發生錯誤，請稍後再試");
+            return;
+          }
+          const historyMsgList = await getHistory(room, lastTime);
+          socket.emit("history", historyMsgList);
+        })
+      );
+      socket.on("leaveRoom", () => {
         socket.leave(room);
       });
       //錯誤處理
