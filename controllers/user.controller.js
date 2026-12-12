@@ -52,6 +52,10 @@ const updateUser = catchAsync(async (req, res) => {
 });
 
 const deleteUser = catchAsync(async (req, res) => {
+  // 只能刪自己的帳號
+  if (!req.user._id.equals(req.params.userId)) {
+    throw new ApiError(httpStatus.FORBIDDEN, "只能刪除自己的帳號");
+  }
   await userService.deleteUserById(req.params.userId);
   res.status(httpStatus.OK).send({
     message: "刪除成功",
