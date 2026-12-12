@@ -5,15 +5,80 @@ const httpStatus = require("http-status");
 
 const getTask = async (req) => {
   const { sortOrder, sortBy, city, keyword } = req.query;
-  const pipeline = [
+  const pipeline = [];
+  if (city !== undefined) {
+    pipeline.push({
+      $match: {
+        city: { $eq: city },
+      },
+    });
+  }
+  if (keyword !== undefined) {
+    pipeline.push({
+      $match: {
+        title: new RegExp(keyword, "i"),
+      },
+    });
+  }
+  // 只撈作者的 isVip：作者不存在的任務在分頁前就排除（下面完整的作者資料是分頁後才帶入）；
+  // 沒有 isVip 欄位的舊帳號視同非 VIP
+  pipeline.push(
     {
-      $sort: {
-        status: 1,
-        isVip: -1,
-        expire: -1,
-        _id: -1,
+      $lookup: {
+        from: "users",
+        let: { authorId: "$author" },
+        pipeline: [
+          { $match: { $expr: { $eq: ["$_id", "$$authorId"] } } },
+          { $project: { isVip: 1 } },
+        ],
+        as: "vipAuthor",
       },
     },
+    { $match: { "vipAuthor.0": { $exists: true } } }
+  );
+  if (sortBy === "reward") {
+    pipeline.push({
+      $sort: {
+        reward: sortOrder === "desc" ? -1 : 1,
+        _id: -1,
+      },
+    });
+  } else if (sortBy === "expire" && sortOrder === "asc") {
+    pipeline.push({
+      $sort: {
+        expire: 1,
+        reward: -1,
+        _id: -1,
+      },
+    });
+  } else {
+    // 預設（時間新到舊，或看不懂的 sortBy）：招募中優先，其中 VIP 刊登的置頂
+    pipeline.push(
+      {
+        $addFields: {
+          vipRank: { $cond: [{ $in: [true, "$vipAuthor.isVip"] }, 1, 0] },
+        },
+      },
+      {
+        $sort: {
+          status: 1,
+          vipRank: -1,
+          expire: -1,
+          _id: -1,
+        },
+      },
+      { $project: { vipRank: 0 } }
+    );
+  }
+  pipeline.push({ $project: { vipAuthor: 0 } });
+  // 分頁：有帶 limit 才分頁（每頁最多 50 筆），沒帶就回傳全部
+  const limit = Math.min(parseInt(req.query.limit, 10) || 0, 50);
+  if (limit > 0) {
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
+  }
+  // 排序、分頁完才帶入完整的作者資料，只處理這一頁的任務
+  pipeline.push(
     {
       $lookup: {
         from: "users",
@@ -36,46 +101,8 @@ const getTask = async (req) => {
         "author.googleId": 0,
         "author.createTaskList": 0,
       },
-    },
-  ];
-  if (city !== undefined) {
-    pipeline.unshift({
-      $match: {
-        city: { $eq: city },
-      },
-    });
-  }
-  if (keyword !== undefined) {
-    pipeline.unshift({
-      $match: {
-        title: new RegExp(keyword, "i"),
-      },
-    });
-  }
-  if (sortBy === "expire") {
-    pipeline.push({
-      $sort: {
-        expire: sortOrder === "desc" ? -1 : 1,
-        reward: -1,
-        _id: -1,
-      },
-    });
-  }
-
-  if (sortBy === "reward") {
-    pipeline.push({
-      $sort: {
-        reward: sortOrder === "desc" ? -1 : 1,
-        _id: -1,
-      },
-    });
-  }
-  // 分頁：有帶 limit 才分頁（每頁最多 50 筆），沒帶就回傳全部
-  const limit = Math.min(parseInt(req.query.limit, 10) || 0, 50);
-  if (limit > 0) {
-    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
-  }
+    }
+  );
   return Task.aggregate(pipeline);
 };
 
