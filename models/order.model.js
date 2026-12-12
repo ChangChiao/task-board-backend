@@ -26,6 +26,10 @@ const orderSchema = new mongoose.Schema({
     // 0=success, 1=fail, 2=處理中
     default: 2,
   },
+  // LINE Pay 建單時給的交易編號（19 位數，存字串避免精度問題）
+  transactionId: {
+    type: String,
+  },
   MerchantOrderNo: {
     type: Number,
     required: [true, "訂單Id為必填"],
