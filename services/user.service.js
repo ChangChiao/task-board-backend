@@ -6,6 +6,7 @@ const emailService = require("./email.service");
 const config = require("../config/config");
 const tokenService = require("./token.service");
 const uploadImgur = require("./imgur.service");
+const lookupPublicUser = require("../utils/lookupPublicUser");
 /**
  * Create a user
  * @param {Object} userBody
@@ -117,14 +118,7 @@ const getFavorite = async (req) => {
     {
       $unwind: "$collect",
     },
-    {
-      $lookup: {
-        from: "users",
-        localField: "collect.author",
-        foreignField: "_id",
-        as: "collect.author",
-      },
-    },
+    ...lookupPublicUser("collect.author", "collect.author"),
     {
       $unwind: "$collect.author",
     },
@@ -132,7 +126,6 @@ const getFavorite = async (req) => {
       $replaceRoot: { newRoot: { $mergeObjects: ['$collect'] } },
     },
   ]);
-  console.log("66666", task);
   return task;
 };
 

@@ -1,6 +1,7 @@
 const { Task, User } = require("../models");
 const ApiError = require("../utils/ApiError");
 const uploadImgur = require("./imgur.service");
+const lookupPublicUser = require("../utils/lookupPublicUser");
 const httpStatus = require("http-status");
 
 const getTask = async (req) => {
@@ -16,7 +17,11 @@ const getTask = async (req) => {
   if (keyword !== undefined) {
     pipeline.push({
       $match: {
-        title: new RegExp(keyword, "i"),
+        // 搜尋字當一般文字（跳脫正規表示式字元），並限制長度
+        title: new RegExp(
+          String(keyword).slice(0, 50).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+          "i"
+        ),
       },
     });
   }
@@ -78,31 +83,11 @@ const getTask = async (req) => {
     pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
   }
   // 排序、分頁完才帶入完整的作者資料，只處理這一頁的任務
-  pipeline.push(
-    {
-      $lookup: {
-        from: "users",
-        localField: "author",
-        foreignField: "_id",
-        as: "author",
-      },
+  pipeline.push(...lookupPublicUser("author", "author"), {
+    $unwind: {
+      path: "$author",
     },
-    {
-      $unwind: {
-        path: "$author",
-      },
-    },
-    {
-      $project: {
-        "author.contact": 0,
-        "author.email": 0,
-        "author.password": 0,
-        "author.activeStatus": 0,
-        "author.googleId": 0,
-        "author.createTaskList": 0,
-      },
-    }
-  );
+  });
   return Task.aggregate(pipeline);
 };
 
@@ -118,7 +103,11 @@ const getUserTask = async (req) => {
 };
 
 const createTask = async (req) => {
-  const userBody = req.body;
+  // 欄位已由 validation 白名單過濾（status、staff、applicant 等一律拒絕）
+  const userBody = { ...req.body };
+  if (!req.file) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "請上傳封面圖片");
+  }
   userBody.cover = await uploadImgur(req.file.buffer);
 
   const user = req.user._id;
@@ -218,7 +207,11 @@ const pickStaff = async (req) => {
 const deleteTask = async (req) => {
   const taskId = req.params?.taskId;
   const user = req.user._id;
-  const task = await Task.findByIdAndDelete(taskId);
+  // 只能刪自己刊登的任務
+  const task = await Task.findOneAndDelete({ _id: taskId, author: user });
+  if (!task) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "只能刪除自己刊登的任務");
+  }
   await User.findByIdAndUpdate(
     { _id: user },
     { $pull: { createTaskList: taskId } }
@@ -228,7 +221,6 @@ const deleteTask = async (req) => {
 
 const getUserCreateTaskList = async (req) => {
   const userId = req.user._id;
-  console.log("userId", userId)
   const task = await User.aggregate([
     {
       $match: {
@@ -246,46 +238,12 @@ const getUserCreateTaskList = async (req) => {
     {
       $unwind: "$taskList",
     },
+    ...lookupPublicUser("taskList.applicant", "taskList.applicant"),
+    ...lookupPublicUser("taskList.staff", "taskList.staff"),
     {
-      $lookup: {
-        from: "users",
-        localField: "taskList.applicant",
-        foreignField: "_id",
-        as: "taskList.applicant",
-      },
-    },
-    {
-      $project: {
-        "taskList.applicant.contact": 0,
-        "taskList.applicant.email": 0,
-        "taskList.applicant.password": 0,
-        "taskList.applicant.activeStatus": 0,
-        "taskList.applicant.googleId": 0,
-        "taskList.applicant.createTaskList": 0,
-      },
-    },
-    {
-      $lookup: {
-        from: "users",
-        localField: "taskList.staff",
-        foreignField: "_id",
-        as: "taskList.staff",
-      },
-    },
-    {
-      $unwind:{
-        "path": "$taskList.staff",
-        "preserveNullAndEmptyArrays": true
-      }
-    },
-    {
-      $project: {
-        "taskList.staff.contact": 0,
-        "taskList.staff.email": 0,
-        "taskList.staff.password": 0,
-        "taskList.staff.activeStatus": 0,
-        "taskList.staff.googleId": 0,
-        "taskList.staff.createTaskList": 0,
+      $unwind: {
+        path: "$taskList.staff",
+        preserveNullAndEmptyArrays: true,
       },
     },
     // {
@@ -320,14 +278,7 @@ const getUserApplyTaskList = async (req) => {
     {
       $unwind: "$taskList",
     },
-    {
-      $lookup: {
-        from: "users",
-        localField: "taskList.staff",
-        foreignField: "_id",
-        as: "taskList.staff",
-      },
-    },
+    ...lookupPublicUser("taskList.staff", "taskList.staff"),
     {
       // 和 createTaskList 一致：staff 是物件，不是陣列
       $unwind: {
@@ -335,35 +286,10 @@ const getUserApplyTaskList = async (req) => {
         preserveNullAndEmptyArrays: true,
       },
     },
-    {
-      $project: {
-        "taskList.staff.contact": 0,
-        "taskList.staff.email": 0,
-        "taskList.staff.password": 0,
-        "taskList.staff.activeStatus": 0,
-        "taskList.staff.googleId": 0,
-        "taskList.staff.createTaskList": 0,
-      },
-    },
-    {
-      $lookup: {
-        from: "users",
-        localField: "taskList.author",
-        foreignField: "_id",
-        as: "taskList.author",
-      },
-    },
+    // contact 先帶進來，下面只留給被選上的人
+    ...lookupPublicUser("taskList.author", "taskList.author", ["contact"]),
     {
       $unwind: "$taskList.author",
-    },
-    {
-      $project: {
-        "taskList.author.email": 0,
-        "taskList.author.password": 0,
-        "taskList.author.activeStatus": 0,
-        "taskList.author.googleId": 0,
-        "taskList.author.createTaskList": 0,
-      },
     },
     {
       // 只有被選上的人（staff）看得到刊登者的聯絡方式

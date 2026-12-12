@@ -67,11 +67,9 @@ module.exports = function (server) {
   io.of("/chat")
     .use((socket, next) => {
       const token = socket.handshake.auth?.token;
-      console.log("socket--token", token);
       if (!token) {
         return next(new Error("請重新登入"));
       }
-      console.log("next----");
       jwt.verify(token, config.jwt.secret, (err, decoded) => {
         // 只接受 access token，同 passport jwtVerify
         if (err || decoded.type !== tokenTypes.ACCESS) {
@@ -84,22 +82,14 @@ module.exports = function (server) {
     .on("connection", async (socket) => {
       const room = socket.handshake.query?.room;
       const token = socket.handshake.auth?.token;
-      console.log("connection----", room);
       room && socket.join(room);
       let userId = await getUserId(token);
       userId = userId && userId.toString();
-      const clients = io
-        .of("/chat")
-        .adapter.rooms.get("62863bf54025f20e3d376b34");
-      // console.log('io.sockets.adapter.rooms', io.of('/chat').adapter.rooms);
-      // console.log('io.sockets.adapter.rooms.has(roomIdentifier)', io.of('/chat').adapter.rooms.has('62863bf54025f20e3d376b34'));
-      console.log("clients", clients);
 
       const msgList = await getHistory(room);
       socket.emit("history", msgList);
 
       socket.use(([event, payload], next) => {
-        console.log("payload", payload);
         if (payload?.message?.length > 100) {
           return next(new Error("您輸入的內容過長"));
         }
@@ -117,8 +107,6 @@ module.exports = function (server) {
         io.of("/chat")
           .to(room)
           .emit("chatMessage", { message, sender: userId, createdAt });
-        console.log("userInfo", room, userId);
-        console.log(`傳來的訊息`, msg);
       });
       //使用者輸入中
       socket.on("typing", (boolean) => {
@@ -131,16 +119,11 @@ module.exports = function (server) {
         socket.emit("history", historyMsgList);
       });
       socket.on("leaveRoom", (room) => {
-        console.log("leaveRoom~~~", room);
         socket.leave(room);
       });
       //錯誤處理
       socket.on("error", (err) => {
         socket.emit("error", err.message);
-      });
-      //斷開連接
-      socket.on("disconnect", (socket) => {
-        console.log("socket-disconnect", socket);
       });
     });
 
