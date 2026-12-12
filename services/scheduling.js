@@ -22,3 +22,5 @@ agenda.on("ready", async () => {
   await agenda.start();
   await agenda.every("10 minutes", "expired task");
 })();
+
+module.exports = agenda;
