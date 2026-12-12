@@ -29,10 +29,6 @@ const envVarsSchema = Joi.object()
     GOOGLE_REFRESH_TOKEN: Joi.string().description("token for google"),
     FACEBOOK_CLIENT_ID: Joi.string().description("clientId for fb"),
     FACEBOOK_CLIENT_SECRET: Joi.string().description("secret for fb"),
-    HASHKEY: Joi.string().description("HASHKEY for newebpay"),
-    HASHIV: Joi.string().description("HASHIV for newebpay"),
-    MERCHANTID: Joi.string().description("merchantID for newebpay"),
-    VERSION: Joi.number().description("version for newebpay"),
     LINE_PAY_CHANNELID: Joi.number().description("channelID for linePay"),
     LINE_PAY_SECRET: Joi.string().description("secretKey for linePay"),
     LINE_PAY_VERSION: Joi.string().description("version for linePay"),
@@ -85,12 +81,6 @@ module.exports = {
   fb: {
     clientId: envVars.FACEBOOK_CLIENT_ID,
     clientSecret: envVars.FACEBOOK_CLIENT_SECRET,
-  },
-  newebpay: {
-    hashkey: envVars.HASHKEY,
-    hashiv: envVars.HASHIV,
-    merchantID: envVars.MERCHANTID,
-    version: envVars.VERSION,
   },
   linepay: {
     channelID: envVars.LINE_PAY_CHANNELID,
