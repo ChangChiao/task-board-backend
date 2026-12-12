@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const { Task, User } = require("../models");
 const ApiError = require("../utils/ApiError");
 const uploadImgur = require("./imgur.service");
@@ -157,8 +158,13 @@ const updateTask = async (req) => {
 const applyTask = async (req) => {
   const taskId = req.params?.taskId;
   const user = req.user._id;
-  const taskAuthor = await Task.findById(taskId).select("author");
-  if (taskAuthor.author.toString() === user.toString()) {
+  const task = mongoose.isValidObjectId(taskId)
+    ? await Task.findById(taskId).select("author")
+    : null;
+  if (!task) {
+    throw new ApiError(httpStatus.NOT_FOUND, "找不到任務");
+  }
+  if (task.author.equals(user)) {
     throw new ApiError(httpStatus.BAD_REQUEST, "不能申請自己的任務");
   }
   const target = await User.findOne({
@@ -167,11 +173,18 @@ const applyTask = async (req) => {
   if (target) {
     throw new ApiError(httpStatus.BAD_REQUEST, "不能重複申請任務");
   }
+  // 只能申請招募中、還沒過截止日的任務；用條件更新，檢查到寫入之間剛好被選人或過期也擋得住
+  const updated = await Task.findOneAndUpdate(
+    { _id: taskId, status: 0, expire: { $gt: new Date() } },
+    { $addToSet: { applicant: user } }
+  );
+  if (!updated) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "任務已結束或已過期，不能申請");
+  }
   await User.findByIdAndUpdate(
     { _id: user },
-    { $push: { applyTaskList: taskId } }
+    { $addToSet: { applyTaskList: taskId } }
   );
-  await Task.findByIdAndUpdate({ _id: taskId }, { $push: { applicant: user } });
 };
 
 const cancelApplyTask = async (req) => {
