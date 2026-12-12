@@ -3,7 +3,6 @@ const moment = require("moment");
 const httpStatus = require("http-status");
 const config = require("../config/config");
 const { Token, User } = require("../models");
-const path = require('path');
 const ApiError = require("../utils/ApiError");
 const { tokenTypes } = require("../config/tokens");
 
@@ -13,32 +12,36 @@ const { tokenTypes } = require("../config/tokens");
  * @returns {string}
  */
 const generateToken = (user, res) => {
-  const token = jwt.sign({ id: user._id }, config.jwt.secret, {
+  const token = jwt.sign({ id: user._id, type: tokenTypes.ACCESS }, config.jwt.secret, {
     expiresIn: "1d",
   });
   return token;
 };
 
 const generateVerifyCode = (email) => {
-  const token = jwt.sign({ email }, config.jwt.secret, {
-    expiresIn: config.jwt.expires,
+  // 信裡寫 24 小時內有效
+  const token = jwt.sign({ email, type: tokenTypes.VERIFY_EMAIL }, config.jwt.secret, {
+    expiresIn: "24h",
   });
   return token;
 }
 
 const verifyCode = (code) => {
-  return new Promise((resolve)=>{
-    jwt.verify(code, process.env.JWT_SECRET, (error, payload) => {
-      if (error) {
-        res.sendFile(
-          path.join(__dirname, '../public/emailCheckFailed.html'),
-        );
+  return new Promise((resolve, reject) => {
+    jwt.verify(code, config.jwt.secret, (error, payload) => {
+      // 只接受驗證信的 token，access/refresh 等不能拿來驗證信箱
+      if (error || payload.type !== tokenTypes.VERIFY_EMAIL || !payload.email) {
+        reject(new Error("Invalid verify code"));
       } else {
         resolve(payload);
       }
     });
-  })
-}
+  });
+};
+
+// payload 用 id，passport jwtVerify 以 payload.id 找使用者
+const signToken = (userId, expires, type) =>
+  jwt.sign({ id: userId, type, exp: expires.unix() }, config.jwt.secret);
 
 /**
  * Save a token
@@ -65,16 +68,17 @@ const saveToken = async (token, userId, expires, type, blacklisted = false) => {
  * @param {string} token
  * @returns {Promise<Token>}
  */
-const verifyToken = async (token) => {
-  return new Promise((resolve, reject) => {
-    jwt.verify(token, config.jwt.secret, (error, payload) => {
-      if (error) {
-        reject("Token not found");
-      } else {
-        resolve(payload);
-      }
-    });
-  });
+const verifyToken = async (token, type) => {
+  // 簽章／過期、類型都要對，且必須是有存下來、沒被作廢的 token（用過即刪 = 只能用一次）
+  const payload = jwt.verify(token, config.jwt.secret);
+  if (payload.type !== type) {
+    throw new Error("Token not found");
+  }
+  const tokenDoc = await Token.findOne({ token, type, user: payload.id, blacklisted: false });
+  if (!tokenDoc) {
+    throw new Error("Token not found");
+  }
+  return tokenDoc;
 };
 
 /**
@@ -87,21 +91,13 @@ const generateAuthTokens = async (user) => {
     config.jwt.accessExpirationMinutes,
     "minutes"
   );
-  const accessToken = generateToken(
-    user.id,
-    accessTokenExpires,
-    tokenTypes.ACCESS
-  );
+  const accessToken = signToken(user.id, accessTokenExpires, tokenTypes.ACCESS);
 
   const refreshTokenExpires = moment().add(
     config.jwt.refreshExpirationDays,
     "days"
   );
-  const refreshToken = generateToken(
-    user.id,
-    refreshTokenExpires,
-    tokenTypes.REFRESH
-  );
+  const refreshToken = signToken(user.id, refreshTokenExpires, tokenTypes.REFRESH);
   await saveToken(
     refreshToken,
     user.id,
@@ -135,11 +131,7 @@ const generateResetPasswordToken = async (email) => {
     config.jwt.resetPasswordExpirationMinutes,
     "minutes"
   );
-  const resetPasswordToken = generateToken(
-    user.id,
-    expires,
-    tokenTypes.RESET_PASSWORD
-  );
+  const resetPasswordToken = signToken(user.id, expires, tokenTypes.RESET_PASSWORD);
   await saveToken(
     resetPasswordToken,
     user.id,
@@ -147,25 +139,6 @@ const generateResetPasswordToken = async (email) => {
     tokenTypes.RESET_PASSWORD
   );
   return resetPasswordToken;
-};
-
-/**
- * Generate verify email token
- * @param {User} user
- * @returns {Promise<string>}
- */
-const generateVerifyEmailToken = async (user) => {
-  const expires = moment().add(
-    config.jwt.verifyEmailExpirationMinutes,
-    "minutes"
-  );
-  const verifyEmailToken = generateToken(
-    user.id,
-    expires,
-    tokenTypes.VERIFY_EMAIL
-  );
-  await saveToken(verifyEmailToken, user.id, expires, tokenTypes.VERIFY_EMAIL);
-  return verifyEmailToken;
 };
 
 module.exports = {
@@ -176,5 +149,4 @@ module.exports = {
   verifyToken,
   generateAuthTokens,
   generateResetPasswordToken,
-  generateVerifyEmailToken,
 };

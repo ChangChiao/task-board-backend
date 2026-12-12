@@ -2,7 +2,6 @@ const express = require('express');
 const authRoute = require('./auth.route');
 const userRoute = require('./user.route');
 const taskRoute = require('./task.route');
-const orderRoute = require('./order.route');
 const collectRoute = require('./collect.route');
 const linePayRoute = require('./linepay.route');
 const chatRoute = require('./chat.route');
@@ -20,10 +19,6 @@ const defaultRoutes = [
   {
     path: '/task',
     route: taskRoute,
-  },
-  {
-    path: '/order',
-    route: orderRoute,
   },
   {
     path: '/collect',

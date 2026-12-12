@@ -1,7 +1,9 @@
 const httpStatus = require("http-status");
-const path = require("path");
-const { User } = require("../models");
+const bcrypt = require("bcrypt");
+const { User, Token } = require("../models");
+const logger = require("../config/logger");
 const catchAsync = require("../utils/catchAsync");
+const ApiError = require("../utils/ApiError");
 const {
   oauthService,
   authService,
@@ -11,23 +13,22 @@ const {
 } = require("../services");
 
 const register = catchAsync(async (req, res) => {
-  const user = await userService.createUser(req.body);
-  const tokens = await tokenService.generateAuthTokens(user);
+  await userService.createUser(req.body);
+  // 驗證信箱前不發 token
   res.status(httpStatus.CREATED).send({
-    data: { user, tokens },
-    message: "註冊成功",
+    message: "已寄出驗證信，請至信箱點選連結完成註冊",
     status: "success"
   });
 });
 
 const login = catchAsync(async (req, res) => {
   const { email, password } = req.body;
-  await userService.checkUserStatus(email);
   const user = await authService.loginUserWithEmailAndPassword(email, password);
   const tokens = await tokenService.generateAuthTokens(user);
+  const { password: _, activeStatus, ...safeUser } = user.toObject();
   res.status(httpStatus.OK).send({
-    data: { user, tokens },
-    message: "註冊成功",
+    data: { user: safeUser, tokens },
+    message: "登入成功",
     status: "success"
   });
 });
@@ -68,50 +69,63 @@ const refreshTokens = catchAsync(async (req, res) => {
 });
 
 const forgotPassword = catchAsync(async (req, res) => {
-  const resetPasswordToken = await tokenService.generateResetPasswordToken(
-    req.body.email
+  // 同一個帳號一分鐘內只寄一封：用條件更新搶冷卻時間，同時送來的請求只有一個會寄
+  const cooldown = new Date(Date.now() - 60 * 1000);
+  const user = await User.findOneAndUpdate(
+    {
+      email: req.body.email,
+      $or: [{ resetMailSentAt: { $exists: false } }, { resetMailSentAt: { $lt: cooldown } }],
+    },
+    { resetMailSentAt: new Date() }
   );
-  await emailService.sendResetPasswordEmail(req.body.email, resetPasswordToken);
-  res.status(httpStatus.NO_CONTENT).send();
+  // 不論信箱有沒有註冊、是不是在冷卻中，都回一樣的訊息；
+  // 先回應再寄信，回應時間也不會透露信箱有沒有註冊
+  res.send({ message: "如果這個信箱有註冊，會收到重設密碼信", status: "success" });
+  if (user) sendResetMail(user);
 });
+
+const sendResetMail = async (user) => {
+  let token;
+  try {
+    token = await tokenService.generateResetPasswordToken(user.email);
+    await emailService.sendResetPasswordEmail(user.email, token);
+  } catch (error) {
+    // 沒寄出去：作廢 token、還原冷卻，讓使用者可以馬上再試
+    logger.error(`reset password mail failed: ${error.message}`);
+    await Promise.all([
+      token && Token.deleteOne({ token }),
+      User.updateOne({ _id: user._id }, { $unset: { resetMailSentAt: 1 } }),
+    ]).catch((cleanupError) => logger.error(`reset mail cleanup failed: ${cleanupError.message}`));
+  }
+};
 
 const resetPassword = catchAsync(async (req, res) => {
-  await authService.resetPassword(req.query.token, req.body.password);
-  res.status(httpStatus.NO_CONTENT).send();
-});
-
-const sendVerificationEmail = catchAsync(async (req, res) => {
-  const verifyEmailToken = await tokenService.generateVerifyEmailToken(
-    req.user
-  );
-  await emailService.sendVerificationEmail(req.user.email, verifyEmailToken);
-  res.status(httpStatus.NO_CONTENT).send();
+  const user = await authService.resetPassword(req.body.token, req.body.password);
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ data: { tokens }, message: "密碼已重設", status: "success" });
 });
 
 const verifyEmail = catchAsync(async (req, res) => {
-  const user = await authService.verifyEmail(req.query.code)
-  // console.log('user', user);
+  const { code, password } = req.body;
+  // 過期、被竄改或找不到使用者都視為連結無效（前端據此顯示重新註冊）
+  const user = await authService.verifyEmail(code).catch(() => null);
   if (!user) {
-    return res.sendFile(
-      path.join(__dirname, "../public/emailCheckFailed.html")
-    );
+    throw new ApiError(httpStatus.BAD_REQUEST, "驗證連結無效");
   }
-  let activeStatus;
-  if (user.activeStatus === "none") {
-    activeStatus = "normal";
-  } else if (user.activeStatus === "third") {
-    activeStatus = "both";
-  } else {
-    return res.sendFile(
-      path.join(__dirname, "../public/emailCheckFailed.html")
-    );
+  const nextStatus = { none: "normal", third: "both" }[user.activeStatus];
+  if (!nextStatus) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "帳號已完成註冊，請直接登入");
   }
-  await User.findByIdAndUpdate(user._id, {
-    activeStatus,
-  });
-
-  res.sendFile(path.join(__dirname, '../public/emailCheckSuccess.html'));
-  // res.status(httpStatus.NO_CONTENT).send();
+  // 條件更新：同一個連結只能用一次。findOneAndUpdate 不會觸發 save hook，要自己雜湊
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, activeStatus: user.activeStatus },
+    { activeStatus: nextStatus, password: await bcrypt.hash(password, 12) }
+  );
+  if (!updated) {
+    throw new ApiError(httpStatus.BAD_REQUEST, "帳號已完成註冊，請直接登入");
+  }
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ data: { tokens }, message: "註冊完成", status: "success" });
 });
 
 module.exports = {
@@ -123,6 +137,5 @@ module.exports = {
   resetPassword,
   signInByGoogle,
   signInByFacebook,
-  sendVerificationEmail,
   verifyEmail,
 };

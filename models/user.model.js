@@ -25,7 +25,6 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       select: false,
-      trim: true,
       minlength: 8,
       validate(value) {
         if (!value.match(/\d/) || !value.match(/[a-zA-Z]/)) {
@@ -39,6 +38,14 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["none", "normal", "third", "both"],
       default: "none",
+      select: false,
+    },
+    verifyMailSentAt: {
+      type: Date,
+      select: false,
+    },
+    resetMailSentAt: {
+      type: Date,
       select: false,
     },
     isEmailVerified: {
@@ -159,8 +166,10 @@ userSchema.pre(/^find/, function (next) {
   this.populate({
     path: "createTaskList",
   });
+  // 申請過的任務不帶其他申請人、被選上的人是誰（#21；前端沒用到這兩個欄位）
   this.populate({
     path: "applyTaskList",
+    select: "-applicant -staff",
   });
   next();
 });

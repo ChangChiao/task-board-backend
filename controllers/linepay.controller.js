@@ -30,7 +30,14 @@ const confirmOrder = catchAsync(async (req, res) => {
   // });
 });
 
+const cancelOrder = (req, res) => {
+  const link = new URL("checkOrder", config.frontEnd);
+  link.searchParams.set("status", "cancel");
+  res.redirect(link.toString());
+};
+
 module.exports = {
   createOrder,
   confirmOrder,
+  cancelOrder,
 };

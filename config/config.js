@@ -10,6 +10,7 @@ const envVarsSchema = Joi.object()
       .valid("production", "development", "test")
       .required(),
     PORT: Joi.number().default(3000),
+    TRUST_PROXY: Joi.number().integer().min(0).empty("").description("前面有幾層 proxy（Vercel、Render 等通常是 1），次數限制才認得出真正的 IP"),
     MONGODB_URL: Joi.string().required().description("Mongo DB url"),
     IMGUR_CLIENTID: Joi.string().description("clientId for imgur"),
     IMGUR_CLIENT_SECRET: Joi.string().description("secret for imgur"),
@@ -17,6 +18,9 @@ const envVarsSchema = Joi.object()
     IMGUR_ALBUM_ID: Joi.string().description("album for imgur"),
     JWT_SECRET: Joi.string().required().description("JWT secret key"),
     JWT_EXPIRES_DAY: Joi.string().description("JWT expire days"),
+    JWT_ACCESS_EXPIRATION_MINUTES: Joi.number().default(1440),
+    JWT_REFRESH_EXPIRATION_DAYS: Joi.number().default(30),
+    JWT_RESET_PASSWORD_EXPIRATION_MINUTES: Joi.number().default(30),
     SMTP_USERNAME: Joi.string().description("username for email server"),
     EMAIL_FROM: Joi.string().description(
       "the from field in the emails sent by the app"
@@ -26,10 +30,6 @@ const envVarsSchema = Joi.object()
     GOOGLE_REFRESH_TOKEN: Joi.string().description("token for google"),
     FACEBOOK_CLIENT_ID: Joi.string().description("clientId for fb"),
     FACEBOOK_CLIENT_SECRET: Joi.string().description("secret for fb"),
-    HASHKEY: Joi.string().description("HASHKEY for newebpay"),
-    HASHIV: Joi.string().description("HASHIV for newebpay"),
-    MERCHANTID: Joi.string().description("merchantID for newebpay"),
-    VERSION: Joi.number().description("version for newebpay"),
     LINE_PAY_CHANNELID: Joi.number().description("channelID for linePay"),
     LINE_PAY_SECRET: Joi.string().description("secretKey for linePay"),
     LINE_PAY_VERSION: Joi.string().description("version for linePay"),
@@ -48,6 +48,10 @@ const { value: envVars, error } = envVarsSchema
 if (error) {
   throw new Error(`Config validation error: ${error.message}`);
 }
+// 正式環境不在 Vercel 又沒設 TRUST_PROXY：在 proxy 後面的話所有人會共用同一個次數限制，一個人打錯密碼就鎖住全站
+if (envVars.NODE_ENV === "production" && envVars.TRUST_PROXY === undefined && !process.env.VERCEL) {
+  throw new Error("Config validation error: 請設定 TRUST_PROXY（前面有幾層 proxy；直接對外填 0）");
+}
 
 module.exports = {
   env: envVars.NODE_ENV,
@@ -58,6 +62,9 @@ module.exports = {
   jwt: {
     secret: envVars.JWT_SECRET,
     expires: envVars.JWT_EXPIRES_DAY,
+    accessExpirationMinutes: envVars.JWT_ACCESS_EXPIRATION_MINUTES,
+    refreshExpirationDays: envVars.JWT_REFRESH_EXPIRATION_DAYS,
+    resetPasswordExpirationMinutes: envVars.JWT_RESET_PASSWORD_EXPIRATION_MINUTES,
   },
   imgur: {
     client_id: envVars.IMGUR_CLIENTID,
@@ -80,12 +87,6 @@ module.exports = {
     clientId: envVars.FACEBOOK_CLIENT_ID,
     clientSecret: envVars.FACEBOOK_CLIENT_SECRET,
   },
-  newebpay: {
-    hashkey: envVars.HASHKEY,
-    hashiv: envVars.HASHIV,
-    merchantID: envVars.MERCHANTID,
-    version: envVars.VERSION,
-  },
   linepay: {
     channelID: envVars.LINE_PAY_CHANNELID,
     secretKey: envVars.LINE_PAY_SECRET,
@@ -93,5 +94,7 @@ module.exports = {
     url: envVars.LINE_PAY_SITE
   },
   callback: envVars.NODE_ENV === "development" ?  envVars.CALLBACK_URL_DEV : envVars.CALLBACK_URL_PRD,
-  frontEnd: envVars.NODE_ENV === "development" ? envVars.FRONTEND_URL_DEV : envVars.FRONTEND_URL_PRD
+  frontEnd: envVars.NODE_ENV === "development" ? envVars.FRONTEND_URL_DEV : envVars.FRONTEND_URL_PRD,
+  // 沒設的話：在 Vercel 上（它會設 VERCEL=1）預設前面有 1 層 proxy，其他地方預設 0
+  trustProxy: envVars.TRUST_PROXY ?? (process.env.VERCEL ? 1 : 0),
 };
