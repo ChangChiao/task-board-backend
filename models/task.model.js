@@ -71,5 +71,8 @@ taskSchema.pre(/^find/, function (next) {
 })
 
 
+// 過期檢查（expireOverdueTasks）每次讀列表都會跑：用 index 找招募中、已過截止日的任務
+taskSchema.index({ status: 1, expire: 1 });
+
 const Task = mongoose.model("Task", taskSchema);
 module.exports = Task;

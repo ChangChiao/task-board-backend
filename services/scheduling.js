@@ -1,21 +1,17 @@
 const config = require("../config/config");
 const Agenda = require("agenda");
-const Task = require("../models/task.model");
+const { expireOverdueTasks } = require("./task.service");
+
 const agenda = new Agenda({
   db: {
     address: config.mongoose.url,
-    // processEvery: "10 seconds",
-    // options: { useUnifiedTopology: true },
   },
 });
 
-agenda.define("expired task", async (job) => {
-  console.log("expired task");
-  await Task.updateMany(
-    { $and: [{ expire: { $lte: new Date() } }, { status: { $eq: 0 } }] },
-    { $set: { status: 2 } }
-  );
-  done();
+// 讀任務列表時也會檢查（見 expireOverdueTasks），這裡是讓沒人讀的時候狀態也會更新
+agenda.define("expired task", async () => {
+  const { modifiedCount } = await expireOverdueTasks();
+  console.log("[agenda] expired task", modifiedCount);
 });
 
 agenda.on("ready", async () => {
@@ -23,9 +19,6 @@ agenda.on("ready", async () => {
 });
 
 (async function () {
-  // IIFE to give access to async/await
   await agenda.start();
-
-  // await agenda.schedule("in 10 seconds", "expired task");
-  await agenda.every("1 days", "expired task", null, { timezone: 'Asia/Shanghai'});
+  await agenda.every("10 minutes", "expired task");
 })();

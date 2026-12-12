@@ -4,7 +4,20 @@ const uploadImgur = require("./imgur.service");
 const lookupPublicUser = require("../utils/lookupPublicUser");
 const httpStatus = require("http-status");
 
+/**
+ * 把過了截止日還在招募中的任務標成已過期。
+ * 排程（services/scheduling.js）會定時跑，但後端在 Vercel serverless 上排程不一定會執行，
+ * 所以讀任務列表前也先跑一次，列表上的狀態才會是對的。
+ */
+const expireOverdueTasks = () =>
+  Task.updateMany({ status: 0, expire: { $lte: new Date() } }, { $set: { status: 2 } });
+
+// 讀列表前用：更新失敗只記 log，列表照常回（狀態晚一點由排程或下次讀取補上）
+const expireOverdueTasksBeforeRead = () =>
+  expireOverdueTasks().catch((err) => console.error("[expire] 更新過期任務失敗", err.message));
+
 const getTask = async (req) => {
+  await expireOverdueTasksBeforeRead();
   const { sortOrder, sortBy, city, keyword } = req.query;
   const pipeline = [];
   if (city !== undefined) {
@@ -221,6 +234,7 @@ const deleteTask = async (req) => {
 };
 
 const getUserCreateTaskList = async (req) => {
+  await expireOverdueTasksBeforeRead();
   const userId = req.user._id;
   const task = await User.aggregate([
     {
@@ -261,6 +275,7 @@ const getUserCreateTaskList = async (req) => {
 };
 
 const getUserApplyTaskList = async (req) => {
+  await expireOverdueTasksBeforeRead();
   const userId = req.user._id;
   const task = await User.aggregate([
     {
@@ -326,6 +341,7 @@ const getUserApplyTaskList = async (req) => {
 };
 
 module.exports = {
+  expireOverdueTasks,
   getTask,
   getUserTask,
   createTask,
