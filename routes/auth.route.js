@@ -5,7 +5,18 @@ const authValidation = require("../validations/auth.validation");
 const authController = require("../controllers/auth.controller");
 const catchAsync = require("../utils/catchAsync");
 const config = require("../config/config");
+const rateLimit = require("../middlewares/rateLimit");
 const router = express.Router();
+
+// 同一個 IP 15 分鐘內：猜密碼、驗證碼失敗最多 10 次（成功的不算）；會寄信的最多 5 次
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+const tryLimit = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 10,
+  message: "嘗試太多次，請 15 分鐘後再試",
+  onlyFailures: true,
+});
+const mailLimit = rateLimit({ windowMs: FIFTEEN_MINUTES, max: 5, message: "寄信太多次，請 15 分鐘後再試" });
 
 // google登入
 router.get(
@@ -37,19 +48,22 @@ router.get(
 
 router.post(
   "/register",
+  mailLimit,
   validate(authValidation.register),
   authController.register
 );
 
-router.post("/login", validate(authValidation.login), authController.login);
+router.post("/login", tryLimit, validate(authValidation.login), authController.login);
 router.post("/logout", validate(authValidation.logout), authController.logout);
 router.post(
   "/forgot-password",
+  mailLimit,
   validate(authValidation.forgotPassword),
   authController.forgotPassword
 );
 router.post(
   "/reset-password",
+  tryLimit,
   validate(authValidation.resetPassword),
   authController.resetPassword
 );
@@ -61,6 +75,7 @@ router.get("/verify-email", (req, res) => {
 });
 router.post(
   "/verify-email",
+  tryLimit,
   validate(authValidation.verifyEmail),
   authController.verifyEmail
 );

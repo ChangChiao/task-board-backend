@@ -10,6 +10,7 @@ const envVarsSchema = Joi.object()
       .valid("production", "development", "test")
       .required(),
     PORT: Joi.number().default(3000),
+    TRUST_PROXY: Joi.number().integer().min(0).empty("").description("前面有幾層 proxy（Vercel、Render 等通常是 1），次數限制才認得出真正的 IP"),
     MONGODB_URL: Joi.string().required().description("Mongo DB url"),
     IMGUR_CLIENTID: Joi.string().description("clientId for imgur"),
     IMGUR_CLIENT_SECRET: Joi.string().description("secret for imgur"),
@@ -46,6 +47,10 @@ const { value: envVars, error } = envVarsSchema
 
 if (error) {
   throw new Error(`Config validation error: ${error.message}`);
+}
+// 正式環境不在 Vercel 又沒設 TRUST_PROXY：在 proxy 後面的話所有人會共用同一個次數限制，一個人打錯密碼就鎖住全站
+if (envVars.NODE_ENV === "production" && envVars.TRUST_PROXY === undefined && !process.env.VERCEL) {
+  throw new Error("Config validation error: 請設定 TRUST_PROXY（前面有幾層 proxy；直接對外填 0）");
 }
 
 module.exports = {
@@ -89,5 +94,7 @@ module.exports = {
     url: envVars.LINE_PAY_SITE
   },
   callback: envVars.NODE_ENV === "development" ?  envVars.CALLBACK_URL_DEV : envVars.CALLBACK_URL_PRD,
-  frontEnd: envVars.NODE_ENV === "development" ? envVars.FRONTEND_URL_DEV : envVars.FRONTEND_URL_PRD
+  frontEnd: envVars.NODE_ENV === "development" ? envVars.FRONTEND_URL_DEV : envVars.FRONTEND_URL_PRD,
+  // 沒設的話：在 Vercel 上（它會設 VERCEL=1）預設前面有 1 層 proxy，其他地方預設 0
+  trustProxy: envVars.TRUST_PROXY ?? (process.env.VERCEL ? 1 : 0),
 };
