@@ -13,4 +13,7 @@ router
 .route('/confirm')
 .get(linepayController.confirmOrder)
 
+// 使用者在 LINE Pay 按取消：沒有扣款，導回前端告訴他已取消
+router.get('/cancel', linepayController.cancelOrder)
+
 module.exports = router;
