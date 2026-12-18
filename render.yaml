@@ -1,0 +1,60 @@
+# Render Blueprint：聊天室（socket.io）和排程（agenda）需要一直開著的程式，Vercel serverless 做不到（#30）
+# 在 Render 後台選 New → Blueprint，指向這個 repo；標 sync: false 的變數會在建立時要你填
+services:
+  - type: web
+    name: task-board-backend
+    runtime: node
+    region: singapore
+    plan: free # 免費方案閒置 15 分鐘會休眠，下一個請求要等約一分鐘喚醒
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      # package.json 的 engines 還寫 14.x（已停止維護）；這裡指定版本優先
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      # Render 前面有一層 proxy，次數限制才認得出使用者 IP（#25）
+      - key: TRUST_PROXY
+        value: "1"
+      - key: MONGODB_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # 後端自己的網址，例如 https://task-board-backend.onrender.com（OAuth、LINE Pay 會導回這裡）
+      - key: CALLBACK_URL_PRD
+        sync: false
+      # 前端網址，結尾加 /
+      - key: FRONTEND_URL_PRD
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: FACEBOOK_CLIENT_ID
+        sync: false
+      - key: FACEBOOK_CLIENT_SECRET
+        sync: false
+      - key: IMGUR_CLIENTID
+        sync: false
+      - key: IMGUR_CLIENT_SECRET
+        sync: false
+      - key: IMGUR_REFRESH_TOKEN
+        sync: false
+      - key: IMGUR_ALBUM_ID
+        sync: false
+      - key: LINE_PAY_CHANNELID
+        sync: false
+      - key: LINE_PAY_SECRET
+        sync: false
+      - key: LINE_PAY_VERSION
+        sync: false
+      - key: LINE_PAY_SITE
+        sync: false

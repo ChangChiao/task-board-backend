@@ -43,7 +43,8 @@ const envVarsSchema = Joi.object()
 
 const { value: envVars, error } = envVarsSchema
   .prefs({ errors: { label: "key" } })
-  .validate(process.env);
+  // 空字串當成沒設（Render、.env 留空的選填變數不會讓啟動失敗；必填的照樣報缺）
+  .validate(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== "")));
 
 if (error) {
   throw new Error(`Config validation error: ${error.message}`);
@@ -51,6 +52,13 @@ if (error) {
 // 正式環境不在 Vercel 又沒設 TRUST_PROXY：在 proxy 後面的話所有人會共用同一個次數限制，一個人打錯密碼就鎖住全站
 if (envVars.NODE_ENV === "production" && envVars.TRUST_PROXY === undefined && !process.env.VERCEL) {
   throw new Error("Config validation error: 請設定 TRUST_PROXY（前面有幾層 proxy；直接對外填 0）");
+}
+// 正式環境一定要有前後端網址：沒設的話伺服器照樣啟動，但註冊、忘記密碼、OAuth、LINE Pay 用到時才壞
+if (envVars.NODE_ENV === "production") {
+  const missing = ["FRONTEND_URL_PRD", "CALLBACK_URL_PRD"].filter((key) => !envVars[key]);
+  if (missing.length) {
+    throw new Error(`Config validation error: 請設定 ${missing.join("、")}`);
+  }
 }
 
 module.exports = {
