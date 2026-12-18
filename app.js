@@ -13,6 +13,8 @@ const routes = require('./routes');
 
 
 var app = express();
+// 部署在 proxy 後面時要設 TRUST_PROXY，req.ip 才是使用者的 IP（次數限制用）
+app.set("trust proxy", config.trustProxy);
 app.use(logger("dev"));
 
 // parse json request body

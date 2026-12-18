@@ -10,7 +10,6 @@ const router = express.Router();
 router
   .route("/")
   .get(auth(), userController.getUser)
-  .post(auth(), validate(userValidation.createUser), userController.createUser)
   .patch(
     auth(),
     upload.single("avatar"),

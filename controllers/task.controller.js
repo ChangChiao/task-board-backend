@@ -63,7 +63,7 @@ const pickStaff = catchAsync(async (req, res) => {
 });
 
 const updateTask = catchAsync(async (req, res) => {
-  const task = await taskService.updateTask(req.body);
+  const task = await taskService.updateTask(req);
   res.status(httpStatus.OK).send({
     data: task,
     message: "更新成功。",
